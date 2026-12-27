@@ -1,0 +1,197 @@
+\documentclass[10.5pt,a4paper]{article}
+\usepackage{fontspec}
+\usepackage{polyglossia}
+\setdefaultlanguage{turkish}
+\setmainfont{TeX Gyre Pagella}[Mapping=]
+\usepackage[a4paper,margin=1.9cm]{geometry}
+\usepackage{graphicx,booktabs,float,caption,enumitem,microtype,fancyhdr,array,xurl,amsmath}
+\usepackage[hidelinks]{hyperref}
+\captionsetup{font=small,labelfont=bf,labelsep=period}
+\captionsetup[table]{position=top}
+\setlist{nosep,leftmargin=1.3em}
+\pagestyle{fancy}\fancyhf{}\lhead{\small Görüntü İşleme Final Projesi}\rhead{\small İbrahim Alpsoy, 254329040}\cfoot{\thepage}
+\setlength{\parskip}{3pt}\setlength{\emergencystretch}{3em}
+\renewcommand{\arraystretch}{1.08}
+\graphicspath{{sekiller/}}
+\newcommand{\tab}[1]{\input{tablolar/#1}}
+
+\begin{document}
+\begin{center}
+{\Large\bfseries Hücre Çekirdeklerinden Görüntü Sekansını Belirleme\par}\vspace{3pt}
+{\large Klasik segmentasyon ve U-Net ile öznitelik tabanlı sekans tahmini\par}\vspace{8pt}
+\begin{tabular}{@{}ll@{}}
+Ders & Görüntü İşleme, Final Projesi\\
+Öğretim Üyesi & Doç. Dr. Gökalp Tulum\\
+Öğrenci & İbrahim Alpsoy, 254329040\\
+GitHub & \url{https://github.com/ibrahimalpsoy/goruntu-isleme-final}\\
+Commit (ayarlar ve test tahminleri) & \texttt{ddfbe4a}\\
+Commit (test metrikleri ve kontroller) & \texttt{6e93aba}\\
+\end{tabular}
+\end{center}
+
+\section{Amaç ve veri}
+Bir mikroskop görüntüsünün hangi kayıttan geldiğini tek bir çekirdeğe bakarak belirleyebilir miyim, ve aynı karedeki bütün çekirdekleri birlikte değerlendirdiğimde kararım nasıl değişir? Bunu yanıtlamak için vizedeki klasik segmentasyon yöntemimi (A) ve sıfırdan eğittiğim U-Net'i (B) aynı karelerde çalıştırdım, iki yöntemin maskelerinden her çekirdek için 24 öznitelik çıkardım ve sekans kimliğini basit kurallarla tahmin ettim. Ana sonuç D15'in çekirdek düzeyindeki dengeli doğruluğu. 01 ve 02 iki ayrı görüntü sekansı olduğu için sonuçları cihaz, hastalık veya hücre tipi farkı olarak yorumlamıyorum.
+
+\textbf{Veri ve bölünme.} Cell Tracking Challenge Fluo-N2DH-GOWT1 eğitim arşivindeki 01 (sınıf 0) ve 02 (sınıf 1) sekanslarını kullandım. Bütün kareler 1024 x 1024 ve uint8. Her iki sekansta 000-016 test, 022-037 doğrulama, 043-091 geliştirme bloğu. 017-021 ve 038-042 tampon kareler hiçbir aşamada kullanılmadı (Tablo~\ref{t:veri}). Seed = 29040 + 2026 = 31066. Bölünme \texttt{split.csv} dosyasında, her iki yöntem aynı dosyayı kullanıyor.
+
+\textbf{Görsel ön inceleme ve kapsam.} 01'in en parlak pikseli 195-255, 02'ninki 86-175 arasında. Yani ilk bakışta iki sekansın parlaklığı farklı. GT/SEG dosyalarının çoğu kısmi: 01 karelerinde genellikle 24 çekirdekten 1-3'ü çizilmiş (tam anotasyonlu sadece doğrulamada 2 kare var), 02'de de karelerin çoğunda tek çekirdek çizilmiş. Testte 01 için 11, 02 için yalnız 1 GT karesi var. TRA işaretlerinin hepsi GT nesnelerine düşüyorsa kareyi tam saydım. Değilse değerlendirmeyi sadece anotasyonlu çekirdeklerin 10 piksel genişletilmiş çevresinde yaptım ve anotasyonsuz bir çekirdeğin TRA işaretini içeren tahminleri bu bölgeden çıkardım. Böylece eksik GT etiketleri arka plan sayılmadı. ST maskeleri her karede tam olduğu için ST sonuçlarını ayrıca verdim.
+
+\textbf{Bağımsızlık.} Aynı karedeki bütün nesneler aynı grupta. Ama TRA kimlikleri bloklar arasında büyük ölçüde tekrar ediyor. 01'de testteki 23 izin 22'si (\%96), 02'de 32 izin 21'i (\%66) geliştirmede de var. Beş karelik tampon aynı hücrenin tekrar görülmesini önlemiyor. Vizede kullandığım 30 karenin 9'u şimdi test bloğunda (01'de 4, 02'de 5). Bu yüzden sonuçları yeni sekanslara genellemiyorum.
+
+\begin{table}[H]\centering\small\caption{Gruplara göre kare, GT kare, kare başına ortalama TRA sayısı ve öznitelik tablosuna giren çekirdek sayısı (kenara değenler hariç). \texttt{split.csv}, \texttt{gt\_kapsami.csv} ve \texttt{cells.csv} dosyalarından.}\label{t:veri}\tab{veri}\end{table}
+
+\section{Yöntem}
+İki işlem hattını Şekil~\ref{f:akis}'de gösterdim. Maskelerden sonraki bütün adımlar (son işlem, öznitelik fonksiyonları, seçim ve kararlar) iki yöntemde birebir aynı. Fark sadece maskeden geliyor.
+
+\begin{figure}[H]\centering\includegraphics[width=0.86\linewidth]{akis_semasi.png}
+\caption{İki yöntemin paralel işlem hattı. Matplotlib ile çizdim.}\label{f:akis}\end{figure}
+
+\textbf{Yöntem A ve vizeye göre değişiklik.} Vizede seçtiğim pipeline: orijinal yoğunluk, 5 x 5 Gauss filtresi, sabit eşik (> 3), disk(3) ile açma, delik doldurma, 400 pikselden küçük nesneleri silme, ayırma yok. Finalde segmentasyon kısmını (Gauss + eşik) aynen tuttum. Temizlik ve ayırma adımlarını iki yönteme ortak son işlem olarak uyguladım. Aynı 32 doğrulama karesinde vize ayarının sayım MAE'si 01'de 0,50, 02'de 2,88. Yeni ayarınki 01'de 1,88, 02'de 1,75. Ortalamada vize 1,69, final 1,81. ST Dice'ı vizede 0,916, finalde 0,924. Yeni ayar 02'de birbirine değen çekirdekleri ayırıyor ama 01'de bazı çekirdekleri bölüyor. Ayar geliştirmede seçildiği için doğrulama sonucuna göre geri dönmedim. Sekans etiketine göre farklı parametre kullanmadım.
+
+\textbf{Yöntem B.} Ders kapsamında verilen \texttt{UNet\_Starter.ipynb} defterinde sadece \texttt{SON\_BES = '29040'} ve \texttt{PILOT} değerini değiştirdim. Mimari tek kanallı 2B U-Net (16, 32, 64, 128 filtre, darboğaz 256), girdi 256 x 256 yama ve adım 256. ST etiketi 0'dan büyükse 1 alındı. Eğitim iki sekansın 98 geliştirme karesinden çıkan 1.568 yamayla tek model olarak yapıldı: rastgele başlangıç, Adam (0,001), batch 8, BCEWithLogits + Dice kaybı, en fazla 30 epoch, doğrulama Dice'ı 5 epoch iyileşmezse durma. Normalizasyon sınırları sadece geliştirme karelerinden (0-255). Pilotu Jupyter'de CPU ile (6 + 4 kare, 12 epoch, doğrulama Dice 0,937), nihai eğitimi Google Colab'da T4 GPU ile yaptım. Batch değişikliği gerekmedi. Tahminde logitlere bir kez sigmoid uygulandı, olasılık $\geq$ 0,50 ise ön plan.
+
+\textbf{Maske temizliği ve ayırma.} Ortak son işlem: delik doldurma, disk(3) ile açma, alan $\geq$ 400 piksel, uzaklık dönüşümü, yerel maksimum işaretçileri ve işaretçi kontrollü watershed. Bunları yamaların birleştirildiği tam karede yaptım. Watershed'deki en küçük tepe uzaklığını \{yok, 8, 10, 12, 15, 20, 25, 35, 45\} arasından sadece geliştirmede, iki yöntemin ortalama sayım MAE'sine göre seçtim. 8 pikselde ortalama MAE 1,37, ayırmasız 2,05 çıktı. Her çekirdeğe kare içinde kimlik verdim. Kenara değen nesneleri öznitelik tablosuna almadım, sayımda tuttum. Temizlikten önce maskede olup sonra kaybolan gerçek çekirdek (TRA işareti) sayısı A'da doğrulamada 4, testte 2, B'de doğrulamada 0, testte 9. Kaybolanlar çok sönük veya kenarda yarım çekirdekler.
+
+\textbf{Öznitelikler.} Her çekirdek için 8 birinci derece yoğunluk, 8 şekil ve 8 GLCM doku özniteliği (tanımlar Ek Tablo~\ref{t:tanim}). Yoğunluk ölçülerini ham görüntüde sadece maske içindeki piksellerden float olarak hesapladım. Histogram ve GLCM aralığı iki sekansın geliştirme karelerinin ortak min-maks değeri (0-255), dışarıda kalan değer sınıra kırpılır. Entropide 256 kutu ve $-\sum p\log_2 p$. Standart sapmada ddof = 0, Fisher ve Cohen d'de ddof = 1. Çarpıklık ve basıklık SciPy ile \texttt{bias=False}, basıklıkta \texttt{fisher=True}. Şekilde 8 komşuluk ve \texttt{regionprops} perimeter, sıfır paydada NA. GLCM'yi sadece iki ucu da çekirdek içinde olan piksel çiftleriyle kurdum, her yönde simetrik ve toplamı 1 olacak şekilde normalize ettim. $q = \min(L-1, \lfloor L x \rfloor)$, L = 32, d = 1. 0, 45, 90 ve 135 derecenin geçerli olanlarının ortalamasını aldım. Ayarları \texttt{config.json} dosyasına kaydettim.
+
+\textbf{GLCM deneyi.} Geliştirmeden 8 karede (her sekanstan 4) 16 ve 32 gri düzeyi, 1 ve 2 piksel uzaklıkla çaprazladım (Tablo~\ref{t:glcm}). Gri düzey arttıkça kontrast büyüyor, homojenlik düşüyor. 01'in kontrastı bütün ayarlarda 02'nin yaklaşık 3 katı. L = 16'da B'nin 02 nesnelerinden 4'ünde korelasyon tanımsız çıktı (sönük çekirdekte bütün pikseller aynı düzeye düştü). L = 32'de bütün nesneler kullanılabilir. A ve B için L = 32, d = 1 öneriyorum, bu ana deneylerdeki ortak ayarla da aynı.
+
+\begin{table}[H]\centering\small\caption{GLCM ayar deneyi, geliştirmeden 8 kare (\texttt{glcm\_deneyi.csv}). Kullanılabilir: sekiz doku değerinin hepsi tanımlı.}\label{t:glcm}\footnotesize\tab{glcm}\end{table}
+
+
+\textbf{Seçim ve karar kuralları.} Sonsuz değerleri eksik saydım, geliştirmede sabit sütunları işaretledim (A'da \texttt{min}, her çekirdekte 0 piksel var), kalan eksikleri geliştirme medyanıyla doldurdum. Fisher puanına göre azalan sırada ilerleyip seçilmiş bir sütunla $|\rho_{Spearman}| \geq 0{,}90$ olan sütunu sona erteledim. Boyut yetmezse ertelenenleri puan sırasıyla geri ekledim. Bütün sütunları geliştirme ortalaması ve sapmasıyla z puanına çevirdim. D01-D10, D13-D15'te en yakın merkez (Öklid, eşitlikte 0). D11'de iki geliştirme ortalamasının ortası eşik. D12'de D08-D10'un doğrulamadaki kare oyu dengeli doğruluğunu karşılaştırdım. A için D08 (10 öznitelik, 0,969), B için üçü de 1,0 olduğundan eşitlikte daha az öznitelikle D10 seçildi. Kare oylarında eşitlik olursa ortalama merkez uzaklığı, o da eşitse sınıf 0. Hiç çekirdeği olmayan kare oluşmadı.
+
+\section{Bulgular}
+\subsection{Aşama 1: segmentasyon}
+\begin{figure}[H]\centering\includegraphics[width=0.6\linewidth]{unet_egitim_egrileri.png}
+\caption{U-Net eğitim ve doğrulama kaybı ile Dice eğrileri (\texttt{training.csv}). Doğrulama Dice'ı 32 tam karenin ST maskelerine göre ortalama. Kesikli çizgi seçilen epoch.}\label{f:egri}\end{figure}
+
+Eğitim 26 epoch sürdü ve T4'te 578 saniye aldı. En iyi doğrulama ST Dice'ı 21. epoch'ta 0,964 (Şekil~\ref{f:egri}). Doğrulama eğrisi bazı epoch'larda dalgalanıyor. Bu yüzden son epoch yerine en iyi kaydı saklamak önemliydi.
+
+\begin{table}[H]\centering\small\caption{Segmentasyon ve sayım (\texttt{segmentation.csv}). Piksel ölçütleri kare başına hesaplanıp ortalandı, son işlem sonrası. $n$ sütunları her ölçütün dayandığı kare sayısı. GT kısmi karelerde kapsam bölgesinde. Sayım referansı TRA. Süre CPU'da ön işleme + tahmin + son işlem.}\label{t:seg}\footnotesize\tab{segmentasyon}\end{table}
+
+\begin{table}[H]\centering\small\caption{Kesinlik, duyarlılık, sayım yanlılığı ve tam eşleşme oranı.}\label{t:seg2}\footnotesize\tab{segmentasyon2}\end{table}
+
+ST'ye göre B her grupta daha iyi: testte Dice 0,947-0,961, A'da 0,916-0,932 (Tablo~\ref{t:seg}). GT'de doğrulamada B önde. Testte 01'in 11 kısmi karesinde ise A önde (0,897'ye karşı 0,789). Bu karelerde sadece 1-3 sönük çekirdek çizili ve B bunların bazılarını eksik buluyor. 02'nin tek GT karesinde B önde (0,952). Sayımda B 01'de daha iyi (MAE 0,59'a karşı 1,65). 02'de ise her karede yaklaşık 3 fazla nesne buluyor (yanlılık +3,0), A daha iyi (0,65). B'nin 02 maskeleri daha dolgun olduğu için 8 piksellik watershed bazı çekirdekleri bölüyor (Şekil~\ref{f:sayim}). A yaklaşık 235 ms/kare, B CPU'da 1.150-1.650 ms/kare sürüyor.
+
+\begin{figure}[H]\centering\includegraphics[width=0.75\linewidth]{sayim_kare.png}
+\caption{Test ve doğrulama karelerinde referans (TRA) ve tahmin edilen çekirdek sayıları. Gri alan tampon.}\label{f:sayim}\end{figure}
+
+\begin{figure}[H]\centering\includegraphics[width=\linewidth]{maske_karsilastirma.png}
+\caption{Her sekanstan bir örnekte ham görüntü, GT ve iki yöntemin son işlem öncesi ve sonrası maskeleri, aynı ölçekte (01/t031 doğrulama, tam GT; 02/t001 test). A'nın son işlem öncesi maskesinde 01'in arka planındaki gürültü görülüyor.}\label{f:maske}\end{figure}
+
+\subsection{Sınıf dağılımları ve seçim}
+\begin{table}[H]\centering\small\caption{Seçilmiş özniteliklerin geliştirmede sınıflara göre ortalaması $\pm$ örnek sapması, Fisher, Cohen d ve seçim sırası (* ertelendi). 24 öznitelik, geçerli $n$ ve medyanlar \texttt{selection.csv} içinde.}\label{t:ayr}\footnotesize\tab{ayrisma}\end{table}
+
+\begin{figure}[H]\centering\includegraphics[width=0.78\linewidth]{dagilim_histogram_kutu.png}
+\caption{Geliştirme çekirdeklerinde ortalama yoğunluk, alan ve kontrastın sınıflara göre histogramları ve kutu grafikleri.}\label{f:dag}\end{figure}
+
+Ortalama yoğunluk ve kontrast iki sekansı belirgin ayırıyor ama örtüşüyor: 01 çekirdekleri daha parlak ve dokulu, 01'de 80-100 arasında ayrı bir parlak grup var (Şekil~\ref{f:dag}). Alanın dağılımları üst üste, şekil tek başına zayıf. Korelasyon haritasında ortalama, medyan, std, maks, kontrast, farklılık, homojenlik ve ortak entropi $|\rho| \geq 0{,}9$ ile tek bir blok oluşturuyor (Şekil~\ref{f:kor}). Hepsi parlaklığı ve onunla büyüyen doku değişimini taşıyor. İki yöntemde de Fisher sıralamasının başı aynı (farklılık, homojenlik, ortak entropi, kontrast, std, ...), puanlar B'de biraz daha yüksek (Şekil~\ref{f:sira}). Tekrar azaltma farklılığı aldıktan sonra bloğun geri kalanını erteledi. İlk 3: A farklılık, çarpıklık, küçük eksen. B farklılık, çarpıklık, basıklık. Saçılım grafiğinde dairesellik tek başına ayırmıyor, farklılıkla birlikte 02'nin düzgün ve düşük farklılıklı bölgesi biraz daha belirgin. Ardışık karelerdeki çekirdekler aynı hücrelerin tekrarı olduğu için bu istatistikleri betimsel yorumluyorum.
+
+\begin{figure}[H]\centering\includegraphics[width=0.55\linewidth]{sacilim.png}
+\caption{Dairesellik ve farklılık birlikte, geliştirme çekirdekleri.}\end{figure}
+
+\begin{figure}[H]\centering\includegraphics[width=0.5\linewidth]{korelasyon.png}
+\caption{24 özniteliğin Spearman korelasyonu, geliştirme çekirdekleri (A üstte, B altta).}\label{f:kor}\end{figure}
+
+\begin{figure}[H]\centering\includegraphics[width=0.55\linewidth]{siralama.png}
+\caption{İki yöntemde ilk 10'a giren özniteliklerin Fisher puanları.}\label{f:sira}\end{figure}
+
+
+\subsection{32 ana deney}
+\begin{table}[H]\centering\small\caption{32 ana deneyin doğrulama ve test dengeli doğrulukları ve F1 değerleri (sınıf 1 pozitif). Çekirdek deneylerinde test $n_0/n_1$ A'da 402/390, B'de 391/438. Kare deneylerinde 17/17. Kesinlik, duyarlılık ve karar kapsamı \texttt{metrics.csv} içinde, kapsam her deneyde 1,0.}\label{t:den}\footnotesize\tab{deneyler}\end{table}
+
+\begin{table}[H]\centering\small\caption{Şablondaki ana satırlar, test.}\label{t:sablon}\footnotesize\tab{sablon3}\end{table}
+
+Çekirdek düzeyinde test dengeli doğruluğu 0,46-0,70 arasında (Tablo~\ref{t:den}). En iyileri tek eşikli D11 (A 0,655, B 0,673) ve B-D09 (0,698). Sadece şekil kullanan D02 şansa yakın. 24 öznitelik (D07) tek bir farklılık eşiğinden kötü, çünkü ilişkili blok ve zayıf şekil öznitelikleri Öklid uzaklığına gürültü katıyor. Kare düzeyinde aynı zayıf sinyal yaklaşık 24 çekirdekle birleşince 0,88-1,0'a çıkıyor. Testte B, 16 deneyin hepsinde A'ya eşit veya ondan iyi.
+
+\begin{figure}[H]\centering\includegraphics[width=0.62\linewidth]{karisiklik_test.png}
+\caption{A ve B için D06, D07, D12, D14, D15 ve D16 test karışıklık matrisleri (satır gerçek, sütun tahmin, kare deneylerinde "karar yok" sütunu ayrı).}\label{f:cm}\end{figure}
+
+\subsection{D15 ve D16}
+\begin{table}[H]\centering\small\caption{Aynı nesnelerde D06, D07 ve D15. Farklar yüzde puan.}\label{t:d15}\footnotesize\tab{d15}\end{table}
+
+D06, D07 ve D15'te her yöntem içinde aynı çekirdek kimliklerini kullandım, D15'te şekil ölçüleri D06 ile aynı. Sadece doku, her çekirdeğin kendi min-maks değeriyle normalize edilip yeniden ölçüldü. Yoğunluk özellikleri modele girmedi. M = m olan nesne çıkmadı. D15 - D06 testte A'da -7,4, B'de -8,8 yüzde puan (Tablo~\ref{t:d15}). Ortak aralıkta ölçülen doku parlaklığı dolaylı taşıyordu: parlak bir çekirdeğin gri düzeyleri daha geniş yayılıyor. Normalizasyon bunu silince D15 şansa yaklaştı (A 0,544, B 0,573). Tamamen şansa inmemesinin nedeni normalizasyondan sonra da kalan bilgiler: şekil, çekirdek içindeki koyu lekelerin düzeni ve sönük çekirdeklerde gürültünün doku üzerindeki etkisi. Kuantalama ve maske sınırındaki koyu pikseller de bir miktar fark taşıyabilir. D07 - D06 doğrulamada A'da +2,1 yp iken testte A'da -2,1, B'de -3,0 yp. Birinci derece özellikler tek başına güçlü ama doku bloğuyla aynı bilgiyi taşıdıkları için ek katkıları küçük ve kararsız.
+
+D16'da D15 tahminlerini kare içinde oyladım. B-D16 34 test karesinin 33'ünü, A-D16 30'unu doğru bildi. Tek çekirdekte şansa yakın bir kural nasıl bu kadar iyi kare kararı veriyor? B'de 01 karelerinde çekirdeklerin ortalama \%41'i, 02 karelerinde \%56'sı sınıf 1 oyu verdi. Küçük ama tutarlı bu eğilim 24 çekirdekte toplanınca çoğunluk doğru tarafa düşüyor. B'nin yanlış bildiği tek kare 02/t014: 13 çekirdek sınıf 0, 11 çekirdek sınıf 1 dedi, ortalama uzaklıklar da çok yakın (5,43 ve 5,32). Oylar dengeye yaklaşınca kare kararı hataya açık. Eşit oy A'da 4, B'de 1 karede oluştu ve ortalama uzaklıkla çözüldü. Aynı 34 karede D12 A'da 0,941, B'de 1,0 verdi, D16 ise 0,882 ve 0,971. D12 ile D16 arasında hem öznitelikler (parlaklık var/yok) hem oylanan tahminler değişiyor. D15 ile D16 arasında ise öznitelikler aynı, sadece birim değişiyor. Kare başarısının büyük kısmı oylamanın gürültüyü bastırmasından geliyor.
+
+\section{Tartışma}
+\subsection{Kontrol incelemeleri}
+\textbf{Görsel tahmin.} Sayısal sonuçlardan önce doğrulamadan her sekanstan 5 kare seçtim, adları gizleyip sırayı karıştırdım ve geliştirmeden birer etiketli örneğe bakarak tahmin ettim. 10 karenin 10'unu doğru bildim. A-D12 ve B-D12 de aynı karelerde 10/10. Kareler aynı ekran ölçeğiyle gösterildiği için parlaklık farkı gözle de seçilebiliyordu. Bu algoritmanın bulduğu ana ipucuyla örtüşüyor. Kare düzeyinde ayrım hem göz hem algoritma için kolay, algoritmanın hataları tek çekirdek düzeyinde. Bu 10 karelik bir kişisel gözlem.
+
+\begin{table}[H]\centering\small\caption{Kontrol ve bonus deneyleri (şablon 4).}\label{t:kontrol}\footnotesize\tab{kontrol}\end{table}
+
+\textbf{Ön işleme.} Maskeleri sabit tutup D07'yi ham, kare bazlı min-maks ve CLAHE (clipLimit 2,0, tileGridSize 8 x 8) sürümleriyle tekrarladım (Tablo~\ref{t:kontrol}). İki normalizasyon da testte doğruluğu düşürdü, en çok CLAHE (A 0,544, B 0,562). İkisi de karenin parlaklık düzeyini eşitlediği için en ayırt edici bilgiyi kısmen siliyor.
+
+\textbf{Sınır hatası.} GT'si olan karelerde iki yöntemin nesnelerini aynı GT çekirdeğiyle eşleştirdim (IoU $\geq$ 0,50, en yüksek IoU'dan başlayarak bire bir). 207 GT çekirdeğinin 191'inde iki yöntem de eşleşti, eşleşmeyen GT A'da 12, B'de 5. Ortak çekirdeklerde B'nin GT'ye göre mutlak farkı bütün ölçülerde daha küçük (Tablo~\ref{t:sinir}). A'nın düşük eşiği çekirdeğin çevresindeki sönük pikselleri de alıyor. Bu da alanı büyütüp ortalama yoğunluğu düşürüyor. Sınır hatası en çok şekil ölçülerini etkiliyor, doku daha az etkileniyor.
+
+\begin{table}[H]\centering\small\caption{İki yöntemin de eşleştiği 191 GT çekirdeğinde GT'ye göre mutlak fark (\texttt{sinir\_kontrolu.csv}). Alan piksel², çevre piksel, ortalama gri düzey.}\label{t:sinir}\footnotesize\tab{sinir}\end{table}
+
+\textbf{Hata galerisi.} 20 ve daha fazla çekirdeği çizilmiş 6 karede (153 GT çekirdeği) birleşmiş çekirdek gözlemedim. Parçalanmış çekirdek A'da 6, B'de 7: büyük veya iki loblu çekirdekleri watershed bölüyor. Bir örnekte GT iki bitişik çekirdeği tek nesne çizmiş, B ise ikiye ayırmış. Fazladan nesne A'da 11 (arka plan gürültü kümeleri), B'de 3 (kenarda yarım çekirdekler). Kaçırılmış çekirdek A'da 7 (çok sönük çekirdekler eşiğin altında kalıyor), B'de 0. D15'te yanlış sınıflanan örneklerde 01'den sönük ve düzgün dokulu bir çekirdek 02'ye, 02'den parlak ve lekeli büyük bir çekirdek 01'e atanmış (Ek Şekil~\ref{f:galeri}). Yani sekansının tipik görünümünden sapan çekirdekler karışıyor.
+
+\subsection{Araştırma soruları}
+\textbf{1. Daha başarılı yöntem.} Dice bakımından B daha başarılı. Sınır hatası kontrolünde de şekil ölçüleri GT'ye daha yakın. Sayımda sonuç karışık: B 01'de daha iyi, 02'de fazla sayıyor. Daha iyi maske sekans tahminini biraz iyileştirdi: B bütün deneylerde A'ya eşit veya ondan iyi, D16'da 0,971'e karşı 0,882. Bir kare örneği: 01/t004'te A-D16 13'e 12 oyla yanlış karar verdi, B aynı karede doğru buldu. Ama aynı çekirdeklerde (B2) iki yöntem birebir aynı kararları verdi. Fark B'nin daha temiz bir nesne kümesi üretmesinden geliyor.
+
+\textbf{2. En ayırt edici grup.} Yoğunluk ve onunla bağlı doku. Şekil en zayıf. Tek eşik (D11) A'da 0,655, B'de 0,673. 3 öznitelik (D10) 0,628 ve 0,653. 24 öznitelik (D07) 0,597 ve 0,631. Daha fazla öznitelik, ilişkili ve zayıf sütunlar yüzünden en yakın merkezi iyileştirmedi. İki yöntem de ilk sıraya farklılığı koydu. İlk 3'ün ilk iki elemanı aynı, üçüncüsü farklı.
+
+\textbf{3. Çekirdek ve kare kararı.} Çekirdekte en iyi test sonucu yaklaşık 0,70, karede 0,88-1,0. B'de çoğunluk oyu (D12) ve istatistiksel özetler (D13, D14) eşit (1,0). A'da en iyisi 10 seçilmiş özetle D14 (0,971), sonra D12 ve D13 (0,941). Özetler oylardan biraz daha kararlı.
+
+\textbf{4. Ön işleme, sınır ve koşullar.} Normalizasyon ve CLAHE parlaklığı silerek D07'yi 2-7 yp düşürdü. Sınır hatası alan, çevre ve ortalama yoğunluğu değiştirdi. Bonus B3'te sadece tüm karenin ortalama yoğunluğu doğrulama ve testte kareleri \%100 ayırdı. Arka planın 8 yoğunluk özelliği testte 0,912 verdi. Yani karar büyük ölçüde görüntüleme koşulundan geliyor. Lazer gücü, kazanç veya ofset farkı, arka plandaki saçılan ışık ve hücre yoğunluğu buna yol açmış olabilir. Zaman da etkili, çünkü test kareleri geliştirmedeki hücrelerin devamı.
+
+\textbf{5. Görsel tahmin ve yeni kayıtlar.} Benim 10 tahminim de algoritmanın aynı karelerdeki kararları da doğru çıktı. Bu karelerde parlaklık farkı gözle de seçilebiliyordu. Algoritmanın hataları tek çekirdek düzeyinde ve sekansının tipik görünümünden sapan çekirdeklerde. Sonucu yeni kayıtlarda sınamak için aynı hücre hattından, aynı mikroskopla ama farklı günlerde ve farklı kazanç ayarlarıyla birçok sekans toplardım. Parlaklığı kalibrasyon örneğiyle eşitler, sekansları bütün olarak gruplara ayırırdım (bir sekansın tamamı test). Böylece kararın kayıt koşulundan mı yoksa hücreden mi geldiği ayrılabilir.
+
+\subsection{İsteğe bağlı deneyler (ana puandan ayrı)}
+\textbf{B2:} Testte iki yöntemin de aynı GT çekirdeğine eşleştiği 34 çekirdek var (20'si 02'nin tek GT karesinden). A-D07 ve B-D07 bu alt kümede aynı kararları verdi: 15'inde ikisi de doğru, 19'unda ikisi de yanlış, ayrışan yok (dengeli doğruluk ikisinde 0,386). Tüm nesnelerde ise 0,597 ve 0,631.
+\textbf{B3:} Tablo~\ref{t:b3}. Tek bir sayı, karenin ortalama parlaklığı, D13 kadar başarılı.
+\textbf{B4:} TRA işaretlerini tahmin nesneleriyle bire bir eşleştirdim (eşleşmeyen işaret A'da 318, B'de 205). Testteki 55 benzersiz izin \%78,2'si geliştirmede de var. Ortak izler çıkarılınca D07 A'da 0,623'ten 0,735'e, B'de 0,638'den 0,808'e çıktı. Kalan nesneler az (A 55, B 61) ve çoğu 02'den, bu yüzden bunu güçlü bir bulgu saymıyorum.
+\textbf{B1:} Geliştirmede 01 için sadece 4 karede 8 GT çekirdeği, testte 02 için tek GT karesi olduğu için uygulamadım.
+
+\begin{table}[H]\centering\small\caption{B3: kare düzeyinde arka plan ve parlaklık girdileriyle en yakın merkez, dengeli doğruluk.}\label{t:b3}\footnotesize\tab{b3}\end{table}
+
+\textbf{Sınırlılıklar.} Sadece iki sekans var ve bloklar arasında aynı hücreler tekrar ediyor. GT çok kısmi, testte 02 için tek kare var. Vize parametreleri bazı test kareleri görülerek seçilmişti. Watershed ayarı geliştirmede seçildi ama B'nin 02 karelerinde fazla bölmeye yol açtı. Süreler CPU'da ölçüldü, U-Net eğitimi Colab GPU'da yapıldı.
+
+\section*{Kaynakça ve haricî kod}
+\begin{enumerate}[leftmargin=1.5em]
+\item Ulman, V. ve ark. (2017). An objective comparison of cell-tracking algorithms. Nature Methods, 14, 1141-1152.
+\item Ronneberger, O., Fischer, P., Brox, T. (2015). U-Net: Convolutional Networks for Biomedical Image Segmentation. MICCAI.
+\item Haralick, R. M., Shanmugam, K., Dinstein, I. (1973). Textural Features for Image Classification. IEEE Trans. SMC, 3(6), 610-621.
+\item Zuiderveld, K. (1994). Contrast Limited Adaptive Histogram Equalization. Graphics Gems IV.
+\end{enumerate}
+Veri: \url{https://celltrackingchallenge.net/2d-datasets/}. U-Net mimarisi, eğitim ve tahmin kodu ders kapsamında verilen \texttt{UNet\_Starter.ipynb} defterinden alındı (sadece SON\_BES ve PILOT değiştirildi). Diğer kodu (\texttt{src/}) kendim yazdım. scikit-image, SciPy, OpenCV ve PyTorch kütüphanelerini kullandım.
+
+\appendix
+\section*{Ekler}
+\begin{table}[H]\centering\footnotesize\caption{24 özniteliğin tanımı. $v$: maske içindeki ham pikseller, $p$: histogram veya GLCM olasılığı, $i,j$: gri düzeyler.}\label{t:tanim}
+\begin{tabular}{p{2.3cm}p{6.6cm}p{6.6cm}}\toprule
+Öznitelik & Formül / hesap & Görüntüde temsil ettiği\\\midrule
+Ortalama, medyan & $\bar v$, medyan$(v)$ (gri düzey) & Çekirdeğin genel parlaklığı\\
+Standart sapma & $\sqrt{\frac{1}{n}\sum (v-\bar v)^2}$ (ddof = 0) & Çekirdek içi parlaklık değişimi\\
+Minimum, maksimum & $\min v$, $\max v$ & En koyu ve en parlak piksel\\
+Çarpıklık, basıklık & SciPy, bias = False, basıklıkta Fisher (normal = 0) & Parlaklık dağılımının asimetrisi ve kuyruk ağırlığı\\
+Entropi & $-\sum p\log_2 p$, 256 kutu, 0-255 (bit) & Parlaklık düzeylerinin çeşitliliği\\
+Alan & Piksel sayısı (piksel²) & Çekirdek büyüklüğü\\
+Çevre & \texttt{regionprops} perimeter (piksel) & Sınır uzunluğu\\
+Dairesellik & $4\pi A/P^2$, $P=0$ ise NA & Daireye benzerlik (1 = daire)\\
+Dış merkezlik & Eşdeğer elipsin dış merkezliği & Uzama\\
+Doluluk & Alan / dışbükey zarf alanı & Girinti, lob\\
+Büyük, küçük eksen & Eşdeğer elipsin eksen uzunlukları (piksel) & Boyut ve yön\\
+Eksen oranı & Büyük / küçük eksen, payda 0 ise NA & Uzunluk-genişlik oranı\\
+Kontrast & $\sum (i-j)^2 p_{ij}$ & Komşu pikseller arasındaki büyük farklar\\
+Farklılık & $\sum |i-j| p_{ij}$ & Komşu farklarının doğrusal ortalaması\\
+Homojenlik & $\sum p_{ij}/(1+(i-j)^2)$ & Komşu piksellerin benzerliği\\
+ASM, enerji & $\sum p_{ij}^2$, $\sqrt{\text{ASM}}$ & Dokunun düzenliliği\\
+Korelasyon & $\sum (i-\mu_i)(j-\mu_j)p_{ij}/(\sigma_i\sigma_j)$, sabitse NA & Komşu piksellerin doğrusal bağı\\
+Ortak entropi & $-\sum p_{ij}\log_2 p_{ij}$ & Doku düzensizliği\\
+En yüksek olasılık & $\max p_{ij}$ & En baskın gri düzey çifti\\
+\bottomrule\end{tabular}\end{table}
+
+
+
+
+
+\begin{figure}[H]\centering\includegraphics[width=0.85\linewidth]{hata_galerisi.png}
+\caption{Hata galerisi. Yeşil GT sınırı, kırmızı yöntemin nesne sınırı. Son dört örnek D15'te yanlış sınıflanan çekirdekler.}\label{f:galeri}\end{figure}
+
+\begin{figure}[H]\centering\includegraphics[width=0.8\linewidth]{deney_ozeti_test.png}
+\caption{32 ana deneyin test dengeli doğrulukları.}\end{figure}
+\end{document}

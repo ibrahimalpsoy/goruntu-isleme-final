@@ -66,11 +66,11 @@ Arşivi `data/` klasörüne açın: `data/Fluo-N2DH-GOWT1/01`, `01_GT`, `01_ST`,
 | `results/bonus_*.csv` | B2, B3, B4 |
 | `figures/` | Ham görüntü içermeyen grafikler |
 
-**Özel teslim (depoda yok):** Rapor.pdf, `best_model.pth`, ham görüntü ve maske içeren şekiller (maske karşılaştırması, hata galerisi, görsel tahmin sayfaları).
+**Özel teslim (depoda yok):** Rapor.pdf (içinde örnek görüntüler olduğu için), rapor kaynağı `rapor/` klasöründe, `best_model.pth`, ham görüntü ve maske içeren şekiller (maske karşılaştırması, hata galerisi, görsel tahmin sayfaları).
 
 ## Git kayıtları
 
 - Ayarlar ve test tahminleri: `ddfbe4a`
-- Test metrikleri ve kontroller: bir sonraki commit (raporda yazılı)
+- Test metrikleri ve kontroller: `6e93aba`
 
 Haricî kod: U-Net mimarisi ve eğitim kodu ders kapsamında verilen başlangıç defterinden alındı. Diğer kod `src/` altında.

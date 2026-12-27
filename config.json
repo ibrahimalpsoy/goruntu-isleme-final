@@ -1,0 +1,258 @@
+{
+  "seed": 31066,
+  "ogrenci_no_son_bes": "29040",
+  "veri": {
+    "arsiv": "https://data.celltrackingchallenge.net/training-datasets/Fluo-N2DH-GOWT1.zip",
+    "sekanslar": {
+      "01": 0,
+      "02": 1
+    },
+    "bloklar": {
+      "test": "000-016",
+      "val": "022-037",
+      "dev": "043-091",
+      "tampon": "017-021, 038-042"
+    },
+    "kare_sayilari": {
+      "test": 34,
+      "val": 32,
+      "dev": 98
+    },
+    "bolunme_dosyasi": "results/split.csv"
+  },
+  "yontem_A": {
+    "kaynak": "vize final_pipeline.json",
+    "adimlar": [
+      "yoğunluk: orijinal",
+      "Gauss 5x5",
+      "sabit eşik > 3"
+    ],
+    "vize_son_islemi": {
+      "acma_disk": 3,
+      "delik_doldurma": true,
+      "min_alan": 400,
+      "ayirma": "yok"
+    }
+  },
+  "yontem_B": {
+    "defter": "UNet_Starter.ipynb",
+    "mimari": "2B U-Net, 16-32-64-128, darboğaz 256",
+    "yama": 256,
+    "adim": 256,
+    "batch": 8,
+    "lr": 0.001,
+    "kayip": "BCEWithLogits + Dice",
+    "max_epoch": 30,
+    "sabir": 5,
+    "esik": 0.5,
+    "normalizasyon_lo_hi": [
+      0,
+      255
+    ],
+    "secilen_epoch": 21,
+    "dogrulama_st_dice": 0.9637695772358184,
+    "egitim_sn": 577.84,
+    "cihaz": "Google Colab T4 GPU",
+    "torch": "2.14.1+cu130",
+    "pilot": "Jupyter, CPU, 12 epoch"
+  },
+  "ortak_son_islem": {
+    "delik_doldurma": true,
+    "acma": 3,
+    "min_alan": 400,
+    "watershed_min_mesafe": 8,
+    "kenar_kurali": "kenara değen nesne öznitelik tablosuna girmez, sayımda tutulur"
+  },
+  "son_islem_secimi": "watershed min mesafe {yok,8,10,12,15,20,25,35,45} arasından geliştirme karelerinde A ve B ortalama sayım MAE en düşük (results/son_islem_secimi_dev.csv)",
+  "gt_degerlendirme": "TRA işaretlerinin hepsi GT nesnesiyle örtüşüyorsa tam kare; değilse anotasyonlu GT nesnelerinin 10 px genişletilmiş bölgesi, anotasyonsuz çekirdek içeren tahmin bileşenleri hariç",
+  "oznitelik": {
+    "yogunluk_araligi": [
+      0,
+      255
+    ],
+    "aralik_kaynagi": "iki sekansın geliştirme karelerinin ortak min ve maks",
+    "entropi_kutu": 256,
+    "ddof_piksel": 0,
+    "ddof_fisher_cohen": 1,
+    "skew_kurtosis": "bias=False, fisher=True",
+    "komsuluk": 8,
+    "cevre": "regionprops perimeter",
+    "glcm": {
+      "L": 32,
+      "d": 1,
+      "acilar": [
+        0,
+        45,
+        90,
+        135
+      ],
+      "simetrik": true,
+      "normalize": true,
+      "kuantalama": "q = min(L-1, floor(L*x))"
+    },
+    "kenar_kurali": "kenara değen nesne öznitelik tablosuna girmez, sayımda tutulur",
+    "onisleme_kontrolu": {
+      "minmaks": "kare min-maks [0,1]",
+      "clahe": {
+        "clipLimit": 2.0,
+        "tileGridSize": [
+          8,
+          8
+        ]
+      }
+    }
+  },
+  "secim": {
+    "fisher_eps": 1e-12,
+    "spearman_esigi": 0.9,
+    "boyutlar": [
+      10,
+      5,
+      3,
+      1
+    ],
+    "doldurma": "geliştirme medyanı",
+    "olcekleme": "geliştirme ortalama ve std (ddof=0)"
+  },
+  "kararlar": {
+    "A": {
+      "secim": {
+        "10": [
+          "farklilik",
+          "carpiklik",
+          "kucuk_eksen",
+          "cevre",
+          "buyuk_eksen",
+          "eksen_orani",
+          "doluluk",
+          "basiklik",
+          "homojenlik",
+          "ortak_entropi"
+        ],
+        "5": [
+          "farklilik",
+          "carpiklik",
+          "kucuk_eksen",
+          "cevre",
+          "buyuk_eksen"
+        ],
+        "3": [
+          "farklilik",
+          "carpiklik",
+          "kucuk_eksen"
+        ],
+        "1": [
+          "farklilik"
+        ]
+      },
+      "bayrak": {
+        "min": "sabit"
+      },
+      "D11": {
+        "oznitelik": "farklilik",
+        "esik_z": 0.08766725953602447,
+        "yuksek_deger_sinifi": 0
+      },
+      "D12": {
+        "dogrulama_dengeli": {
+          "D08": 0.96875,
+          "D09": 0.75,
+          "D10": 0.90625
+        },
+        "secilen": "D08",
+        "boyut": 10
+      },
+      "D14_secim": [
+        "medyan_ss",
+        "homojenlik_med",
+        "std_ort",
+        "carpiklik_med",
+        "maks_ss",
+        "maks_med",
+        "asm_ort",
+        "basiklik_med",
+        "kucuk_eksen_med",
+        "alan_ss"
+      ],
+      "D15_sabit_nesne": {
+        "dev": 0,
+        "val": 0,
+        "test": 0
+      }
+    },
+    "B": {
+      "secim": {
+        "10": [
+          "farklilik",
+          "carpiklik",
+          "basiklik",
+          "dairesellik",
+          "doluluk",
+          "min",
+          "kucuk_eksen",
+          "eksen_orani",
+          "cevre",
+          "buyuk_eksen"
+        ],
+        "5": [
+          "farklilik",
+          "carpiklik",
+          "basiklik",
+          "dairesellik",
+          "doluluk"
+        ],
+        "3": [
+          "farklilik",
+          "carpiklik",
+          "basiklik"
+        ],
+        "1": [
+          "farklilik"
+        ]
+      },
+      "bayrak": {},
+      "D11": {
+        "oznitelik": "farklilik",
+        "esik_z": 0.09893448619529743,
+        "yuksek_deger_sinifi": 0
+      },
+      "D12": {
+        "dogrulama_dengeli": {
+          "D08": 1.0,
+          "D09": 1.0,
+          "D10": 1.0
+        },
+        "secilen": "D10",
+        "boyut": 3
+      },
+      "D14_secim": [
+        "medyan_ss",
+        "homojenlik_med",
+        "std_ss",
+        "maks_ort",
+        "carpiklik_ort",
+        "maks_med",
+        "korelasyon_ort",
+        "carpiklik_med",
+        "alan_ss",
+        "entropi_ss"
+      ],
+      "D15_sabit_nesne": {
+        "dev": 0,
+        "val": 0,
+        "test": 0
+      }
+    }
+  },
+  "surumler": {
+    "python": "3.13.18",
+    "numpy": "2.5.3",
+    "scipy": "1.18.1",
+    "scikit-image": "0.26.0",
+    "opencv": "5.0.0",
+    "torch": "2.16.0+cu132",
+    "pandas": "3.0.5",
+    "scikit-learn": "1.9.1",
+    "matplotlib": "3.11.2"
+  }
+}

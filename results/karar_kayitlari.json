@@ -1,0 +1,130 @@
+{
+  "A": {
+    "secim": {
+      "10": [
+        "farklilik",
+        "carpiklik",
+        "kucuk_eksen",
+        "cevre",
+        "buyuk_eksen",
+        "eksen_orani",
+        "doluluk",
+        "basiklik",
+        "homojenlik",
+        "ortak_entropi"
+      ],
+      "5": [
+        "farklilik",
+        "carpiklik",
+        "kucuk_eksen",
+        "cevre",
+        "buyuk_eksen"
+      ],
+      "3": [
+        "farklilik",
+        "carpiklik",
+        "kucuk_eksen"
+      ],
+      "1": [
+        "farklilik"
+      ]
+    },
+    "bayrak": {
+      "min": "sabit"
+    },
+    "D11": {
+      "oznitelik": "farklilik",
+      "esik_z": 0.08766725953602447,
+      "yuksek_deger_sinifi": 0
+    },
+    "D12": {
+      "dogrulama_dengeli": {
+        "D08": 0.96875,
+        "D09": 0.75,
+        "D10": 0.90625
+      },
+      "secilen": "D08",
+      "boyut": 10
+    },
+    "D14_secim": [
+      "medyan_ss",
+      "homojenlik_med",
+      "std_ort",
+      "carpiklik_med",
+      "maks_ss",
+      "maks_med",
+      "asm_ort",
+      "basiklik_med",
+      "kucuk_eksen_med",
+      "alan_ss"
+    ],
+    "D15_sabit_nesne": {
+      "dev": 0,
+      "val": 0,
+      "test": 0
+    }
+  },
+  "B": {
+    "secim": {
+      "10": [
+        "farklilik",
+        "carpiklik",
+        "basiklik",
+        "dairesellik",
+        "doluluk",
+        "min",
+        "kucuk_eksen",
+        "eksen_orani",
+        "cevre",
+        "buyuk_eksen"
+      ],
+      "5": [
+        "farklilik",
+        "carpiklik",
+        "basiklik",
+        "dairesellik",
+        "doluluk"
+      ],
+      "3": [
+        "farklilik",
+        "carpiklik",
+        "basiklik"
+      ],
+      "1": [
+        "farklilik"
+      ]
+    },
+    "bayrak": {},
+    "D11": {
+      "oznitelik": "farklilik",
+      "esik_z": 0.09893448619529743,
+      "yuksek_deger_sinifi": 0
+    },
+    "D12": {
+      "dogrulama_dengeli": {
+        "D08": 1.0,
+        "D09": 1.0,
+        "D10": 1.0
+      },
+      "secilen": "D10",
+      "boyut": 3
+    },
+    "D14_secim": [
+      "medyan_ss",
+      "homojenlik_med",
+      "std_ss",
+      "maks_ort",
+      "carpiklik_ort",
+      "maks_med",
+      "korelasyon_ort",
+      "carpiklik_med",
+      "alan_ss",
+      "entropi_ss"
+    ],
+    "D15_sabit_nesne": {
+      "dev": 0,
+      "val": 0,
+      "test": 0
+    }
+  }
+}

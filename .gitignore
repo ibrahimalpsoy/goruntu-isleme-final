@@ -1,0 +1,15 @@
+data/
+ozel_teslim/
+unet_cikti/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+build_nb.py
+yorumlar.json
+rapor/sekiller/
+rapor/*.aux
+rapor/*.log
+rapor/*.out
+rapor/log.txt
+rapor/rapor.pdf
+*.pth
